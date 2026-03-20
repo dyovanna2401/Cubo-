@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Cubo 3x3 Branco Fosco - Arraste com o Mouse</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            background: #000000;
+            cursor: grab;
+        }
+
+        body.dragging {
+            cursor: grabbing;
+        }
+
+        /* Painel de informações */
+        .info-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(15px);
+            border-radius: 15px;
+            padding: 15px 25px;
+            color: white;
+            z-index: 100;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+            font-family: monospace;
+        }
+
+        .title {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 8px;
+            color: #ffffff;
+        }
+
+        .subtitle {
+            font-size: 12px;
+            opacity: 0.8;
+            margin-bottom: 10px;
+        }
+
+        .instruction {
+            font-size: 11px;
+            color: #cccccc;
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .coords {
+            font-size: 12px;
+            margin-top: 8px;
+            font-family: monospace;
+            color: #ffffff;
+        }
+
+        /* Controles de rotação */
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            border-radius: 10px;
+            padding: 10px;
+            z-index: 100;
+            display: flex;
+            gap: 10px;
+            pointer-events: auto;
+        }
+
+        .controls button {
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.3s ease;
+        }
+
+        .controls button:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(1.05);
+        }
+
+        /* Animação */
+        @keyframes slideIn {
+            from {
+                transform: translateX(-100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        .info-panel {
+            animation: slideIn 0.5s ease-out;
+        }
+
+        /* Responsividade */
+        @media (max-width: 768px) {
+            .info-panel {
+                top: 10px;
+                left: 10px;
+                padding: 10px 15px;
+            }
+            
+            .title {
+                font-size: 16px;
+            }
+            
+            .subtitle, .instruction, .coords {
+                font-size: 9px;
+            }
+            
+            .controls button {
+                padding: 5px 8px;
+                font-size: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="info-panel">
+        <div class="title">◻️ CUBO 3x3 BRANCO FOSCO</div>
+        <div class="subtitle">27 cubos individuais com espaçamento</div>
+        <div class="instruction">🖱️ Clique e arraste para girar o cubo</div>
+        <div class="coords" id="coords">Rotação X: 0° | Y: 0°</div>
+    </div>
+    
+    <div class="controls">
+        <button id="resetBtn">⟳ Resetar</button>
+        <button id="autoRotateBtn">🔄 Auto Rotação</button>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ==================== CONFIGURAÇÃO INICIAL ====================
+
+        // Cena com fundo preto
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000000);
+
+        // Câmera
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(5, 5, 8);
+        camera.lookAt(0, 0, 0);
+
+        // Renderizador
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // ==================== CONFIGURAÇÃO DO CUBO 3x3 ====================
+        
+        // Parâmetros dos cubos
+        const cubeSize = 0.9;      // Tamanho de cada cubo
+        const spacing = 0.15;       // Espaçamento entre cubos
+        const step = cubeSize + spacing;  // Distância entre centros
+        
+        // Grupo principal que conterá todos os cubos
+        const cubeGroup = new THREE.Group();
+        scene.add(cubeGroup);
+        
+        // Material BRANCO FOSCO - sem reflexo (metalness = 0)
+        const whiteMatteMaterial = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.9,      // Alto roughness = superfície fosca
+            metalness: 0,        // Sem metalicidade = sem reflexo
+            emissive: 0x000000,
+            flatShading: false
+        });
+        
+        // Criar cubos 3x3x3
+        for (let i = -1; i <= 1; i++) {
+            for (let j = -1; j <= 1; j++) {
+                for (let k = -1; k <= 1; k++) {
+                    // Calcular posição
+                    const x = i * step;
+                    const y = j * step;
+                    const z = k * step;
+                    
+                    // Criar geometria do cubo
+                    const geometry = new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize);
+                    
+                    // Criar o cubo com material branco fosco
+                    const cube = new THREE.Mesh(geometry, whiteMatteMaterial.clone());
+                    cube.position.set(x, y, z);
+                    cube.castShadow = true;
+                    cube.receiveShadow = true;
+                    
+                    // Adicionar bordas ao cubo (arestas brancas)
+                    const edgesGeometry = new THREE.EdgesGeometry(geometry);
+                    const edgesMaterial = new THREE.LineBasicMaterial({ color: 0xffffff });
+                    const wireframe = new THREE.LineSegments(edgesGeometry, edgesMaterial);
+                    cube.add(wireframe);
+                    
+                    cubeGroup.add(cube);
+                }
+            }
+        }
+        
+        console.log(`✅ Criados 27 cubos (3x3x3) - BRANCO FOSCO (sem reflexo)`);
+        
+        // ==================== ILUMINAÇÃO SIMPLES ====================
+        
+        // Luz ambiente - suave para iluminar uniformemente
+        const ambientLight = new THREE.AmbientLight(0x666666, 0.7);
+        scene.add(ambientLight);
+        
+        // Luz principal direcional - para criar contraste suave
+        const mainLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        mainLight.position.set(5, 10, 7);
+        mainLight.castShadow = true;
+        scene.add(mainLight);
+        
+        // Luz de preenchimento - para evitar sombras muito escuras
+        const fillLight = new THREE.PointLight(0x888888, 0.5);
+        fillLight.position.set(-3, 2, 4);
+        scene.add(fillLight);
+        
+        // Luz traseira suave
+        const backLight = new THREE.PointLight(0x777777, 0.4);
+        backLight.position.set(2, 1, -4);
+        scene.add(backLight);
+        
+        // ==================== CONTROLE DE ARRASTE COM MOUSE ====================
+        
+        let isDragging = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+        let rotationX = 0;
+        let rotationY = 0;
+        let targetRotationX = 0;
+        let targetRotationY = 0;
+        let autoRotate = false;
+        let autoRotateAngle = 0;
+        
+        // Aplicar rotação suave ao grupo
+        function applyRotation() {
+            // Interpolação suave para rotação
+            rotationX += (targetRotationX - rotationX) * 0.1;
+            rotationY += (targetRotationY - rotationY) * 0.1;
+            
+            cubeGroup.rotation.x = rotationX;
+            cubeGroup.rotation.y = rotationY;
+            
+            // Atualizar coordenadas no painel
+            const coordsElement = document.getElementById('coords');
+            if (coordsElement) {
+                coordsElement.innerHTML = `Rotação X: ${Math.round(rotationX * 180 / Math.PI)}° | Y: ${Math.round(rotationY * 180 / Math.PI)}°`;
+            }
+        }
+        
+        // Evento de mouse down (iniciar arraste)
+        function onMouseDown(event) {
+            isDragging = true;
+            lastMouseX = event.clientX;
+            lastMouseY = event.clientY;
+            document.body.classList.add('dragging');
+            autoRotate = false;
+            
+            // Atualizar botão de auto rotação
+            const btn = document.getElementById('autoRotateBtn');
+            btn.style.background = 'rgba(255, 255, 255, 0.15)';
+            btn.style.borderColor = 'rgba(255, 255, 255, 0.3)';
+            
+            // Mudar cursor
+            document.body.style.cursor = 'grabbing';
+            
+            event.preventDefault();
+        }
+        
+        // Evento de mouse move (arrastar)
+        function onMouseMove(event) {
+            if (!isDragging) return;
+            
+            const deltaX = event.clientX - lastMouseX;
+            const deltaY = event.clientY - lastMouseY;
+            
+            // Sensibilidade do movimento
+            const sensitivity = 0.008;
+            
+            targetRotationY += deltaX * sensitivity;
+            targetRotationX += deltaY * sensitivity;
+            
+            // Limitar rotação vertical
+            targetRotationX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, targetRotationX));
+            
+            lastMouseX = event.clientX;
+            lastMouseY = event.clientY;
+        }
+        
+        // Evento de mouse up (finalizar arraste)
+        function onMouseUp() {
+            isDragging = false;
+            document.body.classList.remove('dragging');
+            document.body.style.cursor = 'grab';
+        }
+        
+        // Evento de clique no botão reset
+        function resetRotation() {
+            targetRotationX = 0;
+            targetRotationY = 0;
+            autoRotate = false;
+            autoRotateAngle = 0;
+            
+            // Atualizar botão de auto rotação
+            const btn = document.getElementById('autoRotateBtn');
+            btn.style.background = 'rgba(255, 255, 255, 0.15)';
+            btn.style.borderColor = 'rgba(255, 255, 255, 0.3)';
+            
+            // Animação de feedback
+            cubeGroup.scale.set(1.1, 1.1, 1.1);
+            setTimeout(() => {
+                cubeGroup.scale.set(1, 1, 1);
+            }, 200);
+        }
+        
+        // Alternar auto rotação
+        function toggleAutoRotate() {
+            autoRotate = !autoRotate;
+            const btn = document.getElementById('autoRotateBtn');
+            if (autoRotate) {
+                btn.style.background = 'rgba(255, 255, 255, 0.35)';
+                btn.style.borderColor = '#ffffff';
+            } else {
+                btn.style.background = 'rgba(255, 255, 255, 0.15)';
+                btn.style.borderColor = 'rgba(255, 255, 255, 0.3)';
+            }
+        }
+        
+        // ==================== ANIMAÇÕES ====================
+        
+        // Auto rotação
+        function updateAutoRotate() {
+            if (autoRotate && !isDragging) {
+                autoRotateAngle += 0.005;
+                targetRotationY = autoRotateAngle;
+            }
+            requestAnimationFrame(updateAutoRotate);
+        }
+        
+        // Renderização principal
+        function render() {
+            applyRotation();
+            renderer.render(scene, camera);
+            requestAnimationFrame(render);
+        }
+        
+        // ==================== EVENTOS ====================
+        
+        // Adicionar event listeners
+        window.addEventListener('mousedown', onMouseDown);
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+        
+        document.getElementById('resetBtn').addEventListener('click', resetRotation);
+        document.getElementById('autoRotateBtn').addEventListener('click', toggleAutoRotate);
+        
+        // Ajustar ao redimensionar a janela
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // ==================== INICIALIZAÇÃO ====================
+        
+        // Cursor inicial
+        document.body.style.cursor = 'grab';
+        
+        // Iniciar animações
+        updateAutoRotate();
+        render();
+        
+        // Pequeno efeito de entrada
+        cubeGroup.scale.set(0, 0, 0);
+        setTimeout(() => {
+            let scale = 0;
+            function animateEntry() {
+                scale += 0.05;
+                cubeGroup.scale.set(scale, scale, scale);
+                if (scale < 1) requestAnimationFrame(animateEntry);
+            }
+            animateEntry();
+        }, 100);
+        
+        console.log('✅ Cubo 3x3 BRANCO FOSCO carregado! Sem reflexo. Clique e arraste para girar!');
+    </script>
+</body>
+</html>
